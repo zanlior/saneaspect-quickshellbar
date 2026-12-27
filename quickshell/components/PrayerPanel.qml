@@ -28,7 +28,7 @@ Item {
     property real orbitPhase: 0
     NumberAnimation on orbitPhase {
         from: 0; to: Math.PI * 2; duration: 24000; loops: Animation.Infinite
-        running: root.visible && !Style.settings.reduceMotion
+        running: root.visible && root.orbitCards.length > 0 && !Style.settings.reduceMotion
     }
     signal settingsRequested()
 

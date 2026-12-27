@@ -77,6 +77,8 @@ Item {
         })
     property var connected: (wifi.networks || []).find(x => x.active)
     property date now: new Date()
+    readonly property bool showsSeconds: Style.settings.seconds || visualPage !== ''
+    onShowsSecondsChanged: now = new Date()
     readonly property bool expanded: page !== ""
     readonly property bool connectionOverlay: page === "wifi" || page === "bluetooth"
     readonly property bool detailOverlay: page === "sound" || page === "display"
@@ -267,7 +269,11 @@ Item {
         interval: 1000
         running: true
         repeat: true
-        onTriggered: root.now = new Date()
+        onTriggered: {
+            const time = new Date();
+            if (root.showsSeconds || Math.floor(time / 60000) !== Math.floor(root.now / 60000))
+                root.now = time;
+        }
     }
     Timer {
         id: osdTimer
