@@ -80,7 +80,7 @@ def main():
         'audio': (b.audio, 1), 'desktop': (b.desktop, .5), 'display': (b.displays, 2),
         'wifi': (b.wifi, 5), 'media': (b.media, 1),
     }, cache_monitors=False)
-    connected_intervals = b.Backend.poll_intervals(audio_connected=True, desktop_connected=True, notch=True, page='')
+    connected_intervals = b.Backend.poll_intervals(audio_connected=True, desktop_connected=True, workspace_theme=True, page='')
     optimized = run_count({
         'audio': (b.audio, connected_intervals['audio']),
         'desktop': (b.desktop, connected_intervals['desktop']),
