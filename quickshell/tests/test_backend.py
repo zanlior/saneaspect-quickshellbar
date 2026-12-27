@@ -126,6 +126,12 @@ class BackendTests(unittest.TestCase):
         with patch.object(b,'run') as run:
             backend.command({'action':'volume','value':140})
             run.assert_called_once_with(['pactl','set-sink-volume','@DEFAULT_SINK@','100%'],check=True)
+    def test_media_reads_each_player_once(self):
+        raw='Playing\n1500000\n\nArtist\nAlbum\n\n3000000\nspotify'
+        with patch.object(b,'MEDIA_RECENCY',b.MediaRecency()),patch.object(b,'run',side_effect=['spotify',raw]) as run:
+            player=b.media()['players'][0]
+        self.assertEqual(run.call_count,2)
+        self.assertEqual((player['title'],player['artist'],player['position'],player['length'],player['playing'],player['url']),('','Artist',1.5,3,True,''))
     def test_ddc_is_quiet_until_brightness_is_shown(self):
         monitors=[{'name':'DP-1','focused':True}]
         calls=[]

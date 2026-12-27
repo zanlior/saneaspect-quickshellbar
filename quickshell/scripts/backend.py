@@ -157,20 +157,20 @@ def media():
     # different players with the same friendly name.
     for identity in dict.fromkeys(run(['playerctl','--list-all']).splitlines()):
         args=['playerctl','--player',identity]
-        raw=run(args+['metadata','--format','{{title}}\n{{artist}}\n{{album}}\n{{mpris:artUrl}}\n{{mpris:length}}\n{{playerName}}\n{{xesam:url}}'])
+        raw=run(args+['metadata','--format','{{status}}\n{{position}}\n{{title}}\n{{artist}}\n{{album}}\n{{mpris:artUrl}}\n{{mpris:length}}\n{{playerName}}\n{{xesam:url}}'])
         p=raw.split('\n')
-        if len(p)<6:continue
-        try:length=int(p[4])/1000000
+        if len(p)<8:continue
+        try:length=int(p[6])/1000000
         except ValueError:length=0
-        try:position=float(run(args+['position']))
+        try:position=int(p[1])/1000000
         except ValueError:position=0
-        status=run(args+['status'])
+        status=p[0]
         if status not in ('Playing','Paused'):continue
-        label=p[5]
+        label=p[7]
         if identity.startswith('mprisence_web.'):
             site=identity.split('.')[1]
             label={'youtube':'YouTube','youtube_music':'YouTube Music','soundcloud':'SoundCloud','bandcamp':'Bandcamp'}.get(site,site.title())+' · browser tab'
-        players.append(dict(id=identity,title=p[0],artist=p[1],album=p[2],art=p[3],length=length,player=label,position=position,playing=status=='Playing',url=p[6] if len(p)>6 else ''))
+        players.append(dict(id=identity,title=p[2],artist=p[3],album=p[4],art=p[5],length=length,player=label,position=position,playing=status=='Playing',url=p[8] if len(p)>8 else ''))
     # The extension supplies real tab cards; avoid an extra card for the
     # browser's shared endpoint when its exact media URL is already bridged.
     preferred_url=next((p['url'] for p in players if p['id'].split('.')[0] in ('firefox','zen') and p['url']), '')
