@@ -102,6 +102,9 @@ def audio():
 DDC_CACHE = {}
 DDC_MAP = {}
 DDC_DISCOVERED = 0
+DDC_SEEN = set()
+DDC_POLL = False
+INTERNAL_PANELS = ('eDP','LVDS','DSI')
 DDC_LOCK = threading.RLock()
 
 def parse_ddc_displays(raw):
@@ -119,20 +122,26 @@ def displays(monitors=None):
         return read_displays(monitors)
 
 def read_displays(monitors=None):
-    global DDC_MAP, DDC_DISCOVERED
+    global DDC_MAP, DDC_DISCOVERED, DDC_SEEN
     mons=copy.deepcopy(monitors) if monitors is not None else js(['hyprctl','-j','monitors'])
     b=run(['brightnessctl','-m']).split(',')
     brightness=int(b[3].strip('%')) if len(b)>3 else -1
     now=time.monotonic()
-    if shutil.which('ddcutil') and now-DDC_DISCOVERED>60:
+    external={m['name'] for m in mons if not m['name'].startswith(INTERNAL_PANELS)}
+    for name in set(DDC_MAP)-external:
+        DDC_MAP.pop(name);DDC_CACHE.pop(name,None)
+    unmapped=external-set(DDC_MAP)
+    detect=bool(unmapped-DDC_SEEN) or (DDC_POLL and bool(unmapped) and now-DDC_DISCOVERED>60)
+    DDC_SEEN=external
+    if detect and shutil.which('ddcutil'):
         DDC_MAP=parse_ddc_displays(run(['ddcutil','detect','--verbose'],timeout=15));DDC_DISCOVERED=now
     for m in mons:
         name=m['name'];m['brightness']=-1
-        if name.startswith(('eDP','LVDS','DSI')) and brightness>=0:
+        if name.startswith(INTERNAL_PANELS) and brightness>=0:
             m.update(brightness=brightness,brightnessKind='backlight')
         elif name in DDC_MAP:
             bus=DDC_MAP[name];cached=DDC_CACHE.get(name)
-            if not cached or cached['bus']!=bus or now-cached['time']>5:
+            if not cached or cached['bus']!=bus or (DDC_POLL and now-cached['time']>5):
                 match=re.search(r'VCP 10 C (\d+) (\d+)',run(['ddcutil','getvcp','10','--bus',str(bus),'--terse'],timeout=5))
                 cached=dict(time=now,bus=bus,value=-1,maximum=100)
                 if match and int(match[2])>0:cached.update(value=round(int(match[1])*100/int(match[2])),maximum=int(match[2]))
@@ -521,7 +530,7 @@ class Backend:
                     d=DDC_CACHE[name]
                     run(['ddcutil','setvcp','10',str(round(value*d['maximum']/100)),'--bus',str(d['bus'])],timeout=5,check=True)
                     d.update(value=value,time=time.monotonic())
-                elif name.startswith(('eDP','LVDS','DSI')) or not name:
+                elif name.startswith(INTERNAL_PANELS) or not name:
                     run(['brightnessctl','set',str(max(1,value))+'%'],check=True)
                 else:raise RuntimeError('This monitor has no accessible brightness control. Enable DDC/CI in its menu and install ddcutil.')
         elif a=='monitor':
@@ -570,6 +579,7 @@ class Backend:
             self.monitor_pending=None
         self.emit({'monitorConfirm':False})
     def main(self):
+        global DDC_POLL
         def reader():
             for line in sys.stdin:
                 try:self.q.put(json.loads(line))
@@ -699,6 +709,7 @@ class Backend:
                     if was_metadata_full:
                         display_metadata_dirty=True;dirty.add('display')
                     if key not in dirty:data[key]={}
+            DDC_POLL=self.page in ('control','display')
             intervals=self.poll_intervals(self.events.connected('audio'),self.events.connected('desktop'),self.settings['barTheme']=='workspace',self.page)
             sources={'media':media,'battery':battery,'audio':audio,'display':displays,'wifi':wifi,
                      'desktop':desktop,'bluetooth':bluetooth,'clipboard':clipboard_history}

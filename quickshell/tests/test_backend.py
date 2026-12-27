@@ -126,6 +126,23 @@ class BackendTests(unittest.TestCase):
         with patch.object(b,'run') as run:
             backend.command({'action':'volume','value':140})
             run.assert_called_once_with(['pactl','set-sink-volume','@DEFAULT_SINK@','100%'],check=True)
+    def test_ddc_is_quiet_until_brightness_is_shown(self):
+        monitors=[{'name':'DP-1','focused':True}]
+        calls=[]
+        def run(args,**kwargs):
+            if args[0]=='ddcutil':calls.append(args[1])
+            return 'Display 1\n I2C bus: /dev/i2c-7\n DRM connector: card0-DP-1' if args[1]=='detect' else 'VCP 10 C 65 100'
+        with patch.dict(b.DDC_MAP,{},clear=True),patch.dict(b.DDC_CACHE,{},clear=True),patch.object(b,'DDC_SEEN',set()), \
+             patch.object(b,'DDC_DISCOVERED',0),patch.object(b,'DDC_POLL',False),patch.object(b.shutil,'which',return_value='/usr/bin/ddcutil'), \
+             patch.object(b,'run',side_effect=run),patch.object(b.time,'monotonic',side_effect=range(1000,9000,30)):
+            for _ in range(5):self.assertEqual(b.displays(monitors)['brightness'],65)
+            self.assertEqual(calls,['detect','getvcp'])
+            b.DDC_POLL=True
+            b.displays(monitors)
+            self.assertEqual(calls,['detect','getvcp','getvcp'])
+            b.DDC_POLL=False
+            b.displays([]);b.displays(monitors)
+            self.assertEqual(calls[3:],['detect','getvcp'])
     def test_ssid_is_not_shell_code(self):
         backend=b.Backend()
         with patch.object(b,'run') as run:
