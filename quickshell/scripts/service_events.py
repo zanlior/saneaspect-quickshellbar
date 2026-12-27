@@ -9,7 +9,7 @@ import time
 from typing import Callable
 
 
-_AUDIO_EVENT_KINDS = frozenset({'sink', 'source', 'sink-input', 'server', 'card'})
+_AUDIO_EVENT_KINDS = frozenset({'sink', 'sink-input', 'server', 'card'})
 _DESKTOP_EVENTS = frozenset({
     'workspace', 'workspacev2', 'createworkspace', 'createworkspacev2',
     'destroyworkspace', 'destroyworkspacev2', 'moveworkspace', 'moveworkspacev2',
@@ -165,8 +165,11 @@ class ServiceEvents:
                     if not line:
                         break
                     if service == 'audio':
-                        if self._is_audio_event(line):
+                        kind = self._audio_event_kind(line)
+                        if kind in _AUDIO_EVENT_KINDS:
                             self._invalidate('audio')
+                        elif kind == 'source':
+                            self._invalidate('microphone')
                     elif line.strip():
                         self._invalidate('wifi')
             except (OSError, ValueError, RuntimeError):
@@ -181,14 +184,14 @@ class ServiceEvents:
                 return
 
     @staticmethod
-    def _is_audio_event(line: str) -> bool:
+    def _audio_event_kind(line: str) -> str:
         # pactl emits e.g. "Event 'change' on sink-input #42". Ignore clients,
         # modules, and other unrelated subscription traffic.
         try:
             event, target = line.split("' on ", 1)
-            return event.startswith("Event '") and target.split(None, 1)[0] in _AUDIO_EVENT_KINDS
+            return target.split(None, 1)[0] if event.startswith("Event '") else ''
         except (ValueError, IndexError):
-            return False
+            return ''
 
     def _hyprland_path(self) -> str | None:
         runtime = os.environ.get('XDG_RUNTIME_DIR')

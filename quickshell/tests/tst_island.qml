@@ -160,6 +160,16 @@ Item {
             island.toggle('calendar'); tryCompare(island, 'page', 'calendar');
             island.toggle('calendar'); compare(island.page, '');
         }
+        function test_clock_only_ticks_every_second_when_seconds_are_shown() {
+            Style.settings = Object.assign({}, Style.settings, {seconds:false});
+            const idle = new Date();
+            island.now = idle;
+            wait(1200);
+            verify(island.now.getTime() === idle.getTime() || island.now.getMinutes() !== idle.getMinutes());
+            Style.settings = Object.assign({}, Style.settings, {seconds:true});
+            const shown = island.now.getTime();
+            tryVerify(() => island.now.getTime() > shown, 1500);
+        }
         function test_status_and_artwork_hover_lift() {
             for (const name of ['media', 'status']) {
                 let circle = findChild(island, name + '-circle');

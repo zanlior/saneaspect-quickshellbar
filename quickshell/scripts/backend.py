@@ -102,6 +102,9 @@ def audio():
 DDC_CACHE = {}
 DDC_MAP = {}
 DDC_DISCOVERED = 0
+DDC_SEEN = set()
+DDC_POLL = False
+INTERNAL_PANELS = ('eDP','LVDS','DSI')
 DDC_LOCK = threading.RLock()
 
 def parse_ddc_displays(raw):
@@ -119,20 +122,26 @@ def displays(monitors=None):
         return read_displays(monitors)
 
 def read_displays(monitors=None):
-    global DDC_MAP, DDC_DISCOVERED
+    global DDC_MAP, DDC_DISCOVERED, DDC_SEEN
     mons=copy.deepcopy(monitors) if monitors is not None else js(['hyprctl','-j','monitors'])
     b=run(['brightnessctl','-m']).split(',')
     brightness=int(b[3].strip('%')) if len(b)>3 else -1
     now=time.monotonic()
-    if shutil.which('ddcutil') and now-DDC_DISCOVERED>60:
+    external={m['name'] for m in mons if not m['name'].startswith(INTERNAL_PANELS)}
+    for name in set(DDC_MAP)-external:
+        DDC_MAP.pop(name);DDC_CACHE.pop(name,None)
+    unmapped=external-set(DDC_MAP)
+    detect=bool(unmapped-DDC_SEEN) or (DDC_POLL and bool(unmapped) and now-DDC_DISCOVERED>60)
+    DDC_SEEN=external
+    if detect and shutil.which('ddcutil'):
         DDC_MAP=parse_ddc_displays(run(['ddcutil','detect','--verbose'],timeout=15));DDC_DISCOVERED=now
     for m in mons:
         name=m['name'];m['brightness']=-1
-        if name.startswith(('eDP','LVDS','DSI')) and brightness>=0:
+        if name.startswith(INTERNAL_PANELS) and brightness>=0:
             m.update(brightness=brightness,brightnessKind='backlight')
         elif name in DDC_MAP:
             bus=DDC_MAP[name];cached=DDC_CACHE.get(name)
-            if not cached or cached['bus']!=bus or now-cached['time']>5:
+            if not cached or cached['bus']!=bus or (DDC_POLL and now-cached['time']>5):
                 match=re.search(r'VCP 10 C (\d+) (\d+)',run(['ddcutil','getvcp','10','--bus',str(bus),'--terse'],timeout=5))
                 cached=dict(time=now,bus=bus,value=-1,maximum=100)
                 if match and int(match[2])>0:cached.update(value=round(int(match[1])*100/int(match[2])),maximum=int(match[2]))
@@ -148,20 +157,20 @@ def media():
     # different players with the same friendly name.
     for identity in dict.fromkeys(run(['playerctl','--list-all']).splitlines()):
         args=['playerctl','--player',identity]
-        raw=run(args+['metadata','--format','{{title}}\n{{artist}}\n{{album}}\n{{mpris:artUrl}}\n{{mpris:length}}\n{{playerName}}\n{{xesam:url}}'])
+        raw=run(args+['metadata','--format','{{status}}\n{{position}}\n{{title}}\n{{artist}}\n{{album}}\n{{mpris:artUrl}}\n{{mpris:length}}\n{{playerName}}\n{{xesam:url}}'])
         p=raw.split('\n')
-        if len(p)<6:continue
-        try:length=int(p[4])/1000000
+        if len(p)<8:continue
+        try:length=int(p[6])/1000000
         except ValueError:length=0
-        try:position=float(run(args+['position']))
+        try:position=int(p[1])/1000000
         except ValueError:position=0
-        status=run(args+['status'])
+        status=p[0]
         if status not in ('Playing','Paused'):continue
-        label=p[5]
+        label=p[7]
         if identity.startswith('mprisence_web.'):
             site=identity.split('.')[1]
             label={'youtube':'YouTube','youtube_music':'YouTube Music','soundcloud':'SoundCloud','bandcamp':'Bandcamp'}.get(site,site.title())+' · browser tab'
-        players.append(dict(id=identity,title=p[0],artist=p[1],album=p[2],art=p[3],length=length,player=label,position=position,playing=status=='Playing',url=p[6] if len(p)>6 else ''))
+        players.append(dict(id=identity,title=p[2],artist=p[3],album=p[4],art=p[5],length=length,player=label,position=position,playing=status=='Playing',url=p[8] if len(p)>8 else ''))
     # The extension supplies real tab cards; avoid an extra card for the
     # browser's shared endpoint when its exact media URL is already bridged.
     preferred_url=next((p['url'] for p in players if p['id'].split('.')[0] in ('firefox','zen') and p['url']), '')
@@ -470,7 +479,9 @@ class Backend:
             run(['hyprctl','dispatch',f'hl.dsp.focus({{workspace = {workspace}}})'],check=True)
         elif a=='volume-step':
             delta=int(v)
-            run(['pactl','set-sink-volume','@DEFAULT_SINK@',f'{delta:+d}%'],check=True)
+            current=re.search(r'(\d+)%',run(['pactl','get-sink-volume','@DEFAULT_SINK@']))
+            capped=delta>0 and current and int(current[1])+delta>100
+            run(['pactl','set-sink-volume','@DEFAULT_SINK@','100%' if capped else f'{delta:+d}%'],check=True)
         elif a=='brightness-step':
             monitors=displays()
             target=next((m for m in monitors['monitors'] if m.get('focused')),None)
@@ -521,7 +532,7 @@ class Backend:
                     d=DDC_CACHE[name]
                     run(['ddcutil','setvcp','10',str(round(value*d['maximum']/100)),'--bus',str(d['bus'])],timeout=5,check=True)
                     d.update(value=value,time=time.monotonic())
-                elif name.startswith(('eDP','LVDS','DSI')) or not name:
+                elif name.startswith(INTERNAL_PANELS) or not name:
                     run(['brightnessctl','set',str(max(1,value))+'%'],check=True)
                 else:raise RuntimeError('This monitor has no accessible brightness control. Enable DDC/CI in its menu and install ddcutil.')
         elif a=='monitor':
@@ -570,6 +581,7 @@ class Backend:
             self.monitor_pending=None
         self.emit({'monitorConfirm':False})
     def main(self):
+        global DDC_POLL
         def reader():
             for line in sys.stdin:
                 try:self.q.put(json.loads(line))
@@ -678,6 +690,7 @@ class Backend:
                 try:self.command(m)
                 except Exception as e:self.emit({'error':str(e)})
             for service in self.events.drain():
+                if service=='microphone' and self.page in ('control','sound','audio'):service='audio'
                 if service in ('audio','wifi','desktop','display','media','bluetooth','clipboard'):
                     invalidate_services((service,))
             data={}
@@ -699,6 +712,7 @@ class Backend:
                     if was_metadata_full:
                         display_metadata_dirty=True;dirty.add('display')
                     if key not in dirty:data[key]={}
+            DDC_POLL=self.page in ('control','display')
             intervals=self.poll_intervals(self.events.connected('audio'),self.events.connected('desktop'),self.settings['barTheme']=='workspace',self.page)
             sources={'media':media,'battery':battery,'audio':audio,'display':displays,'wifi':wifi,
                      'desktop':desktop,'bluetooth':bluetooth,'clipboard':clipboard_history}

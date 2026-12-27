@@ -156,6 +156,25 @@ class BackendPollingTests(unittest.TestCase):
             self.assertEqual(len(desktop_calls), desktop_before)
             self.assertTrue(events.started)
 
+    def test_microphone_events_only_refresh_audio_on_sound_pages(self):
+        backend = b.Backend()
+        events = FakeEvents({'audio': True})
+        calls = []
+
+        def audio():
+            calls.append(1)
+            return {}
+
+        with running_backend(backend, events, {'audio': audio}) as (messages, _):
+            self.assertTrue(wait_for(lambda: len(calls) == 1))
+            events.push('microphone')
+            time.sleep(.4)
+            self.assertEqual(len(calls), 1)
+            messages.send({'action': 'page', 'value': 'sound'})
+            self.assertTrue(wait_for(lambda: len(calls) == 2))
+            events.push('microphone')
+            self.assertTrue(wait_for(lambda: len(calls) == 3))
+
     def test_disconnected_audio_keeps_one_second_fallback_freshness(self):
         backend = b.Backend()
         backend.settings['barTheme'] = 'workspace'
