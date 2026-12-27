@@ -479,7 +479,9 @@ class Backend:
             run(['hyprctl','dispatch',f'hl.dsp.focus({{workspace = {workspace}}})'],check=True)
         elif a=='volume-step':
             delta=int(v)
-            run(['pactl','set-sink-volume','@DEFAULT_SINK@',f'{delta:+d}%'],check=True)
+            current=re.search(r'(\d+)%',run(['pactl','get-sink-volume','@DEFAULT_SINK@']))
+            capped=delta>0 and current and int(current[1])+delta>100
+            run(['pactl','set-sink-volume','@DEFAULT_SINK@','100%' if capped else f'{delta:+d}%'],check=True)
         elif a=='brightness-step':
             monitors=displays()
             target=next((m for m in monitors['monitors'] if m.get('focused')),None)

@@ -126,6 +126,12 @@ class BackendTests(unittest.TestCase):
         with patch.object(b,'run') as run:
             backend.command({'action':'volume','value':140})
             run.assert_called_once_with(['pactl','set-sink-volume','@DEFAULT_SINK@','100%'],check=True)
+    def test_volume_step_stops_at_100(self):
+        backend=b.Backend()
+        for current,delta,expected in (('98%',5,'100%'),('50%',5,'+5%'),('120%',-5,'-5%')):
+            with patch.object(b,'run',return_value=f'Volume: front-left: 1 / {current} / 0 dB') as run:
+                backend.command({'action':'volume-step','value':delta})
+                self.assertEqual(run.call_args.args[0],['pactl','set-sink-volume','@DEFAULT_SINK@',expected])
     def test_media_reads_each_player_once(self):
         raw='Playing\n1500000\n\nArtist\nAlbum\n\n3000000\nspotify'
         with patch.object(b,'MEDIA_RECENCY',b.MediaRecency()),patch.object(b,'run',side_effect=['spotify',raw]) as run:
