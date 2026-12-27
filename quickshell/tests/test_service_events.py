@@ -97,6 +97,9 @@ class ServiceEventsTests(unittest.TestCase):
             # Wait until every sent line has been consumed before checking coalescing.
             self.assertEqual(events.drain(), {'audio', 'wifi'})
             self.assertEqual(events.drain(), set())
+            pactl.stdout.lines.put("Event 'change' on source #3\n")
+            self.assertTrue(self.wait_for(lambda: 'microphone' in events._pending))
+            self.assertEqual(events.drain(), {'microphone'})
         finally:
             events.close()
         self.assertTrue(all(proc.terminated.is_set() for proc in processes))

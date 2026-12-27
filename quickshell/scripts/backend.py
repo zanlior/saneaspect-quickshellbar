@@ -688,6 +688,7 @@ class Backend:
                 try:self.command(m)
                 except Exception as e:self.emit({'error':str(e)})
             for service in self.events.drain():
+                if service=='microphone' and self.page in ('control','sound','audio'):service='audio'
                 if service in ('audio','wifi','desktop','display','media','bluetooth','clipboard'):
                     invalidate_services((service,))
             data={}
